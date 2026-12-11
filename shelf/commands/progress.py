@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 
+from shelf.commands.next_book import recommendation
 from shelf.store import Store
 
 # command name: (new status, verb for the confirmation, help text)
@@ -23,4 +24,6 @@ def register(subparsers) -> None:
 def run(args: argparse.Namespace, store: Store) -> int:
     book = store.move(args.id, args.status)
     print(f"{args.verb} {book}")
+    if args.status == "done":
+        print(recommendation(store.load()))
     return 0

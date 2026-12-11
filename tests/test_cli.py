@@ -1,3 +1,5 @@
+from shelf.models import Book
+from shelf.store import Store
 from tests.support import ShelfTestCase
 
 
@@ -78,6 +80,40 @@ class ListCommandTest(ShelfTestCase):
             self.assertIn(status, result.stderr)
 
 
+class NextCommandTest(ShelfTestCase):
+    def test_next_continues_the_first_book_in_progress_without_writing(self):
+        self.shelf("add", "I, Robot", "Isaac Asimov")
+        self.shelf("add", "Kindred", "Octavia E. Butler", "--status", "reading")
+        self.shelf("add", "Dune", "Frank Herbert", "--status", "reading")
+        original_shelf = self.shelf_path.read_bytes()
+
+        result = self.shelf("next")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "Continue reading Kindred.\n")
+        self.assertEqual(self.shelf_path.read_bytes(), original_shelf)
+
+    def test_next_picks_the_last_in_shelf_order_among_the_earliest_entries(self):
+        earliest = "2026-05-11T19:40:26+00:00"
+        Store(self.shelf_path).save([
+            Book(2, "I, Robot", "Isaac Asimov", added_at=earliest),
+            Book(1, "The Fifth Season", "N. K. Jemisin", added_at=earliest),
+            Book(3, "Babel", "R. F. Kuang", added_at="2026-11-28T08:47:55+00:00"),
+        ])
+
+        result = self.shelf("next")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "Next up is The Fifth Season.\n")
+
+    def test_next_reports_when_the_shelf_is_empty(self):
+        result = self.shelf("next")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "No books are waiting to be read.\n")
+        self.assertFalse(self.shelf_path.exists())
+
+
 class StartAndFinishCommandTest(ShelfTestCase):
     def test_start_then_finish_a_book(self):
         self.shelf("add", "Dune", "Frank Herbert")
@@ -86,12 +122,29 @@ class StartAndFinishCommandTest(ShelfTestCase):
         finished = self.shelf("finish", "1")
 
         self.assertEqual(started.stdout, "Started #1 [reading] Dune by Frank Herbert\n")
-        self.assertEqual(finished.stdout, "Finished #1 [done] Dune by Frank Herbert\n")
+        self.assertEqual(finished.stdout, (
+            "Finished #1 [done] Dune by Frank Herbert\n"
+            "No books are waiting to be read.\n"
+        ))
+
+    def test_finish_can_recommend_a_waiting_reread(self):
+        self.shelf("add", "Piranesi", "Susanna Clarke", "--status", "done")
+        self.shelf("add", "Piranesi", "Susanna Clarke")
+        self.shelf("add", "Kindred", "Octavia E. Butler", "--status", "reading")
+
+        result = self.shelf("finish", "3")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, (
+            "Finished #3 [done] Kindred by Octavia E. Butler\n"
+            "Next up is Piranesi.\n"
+        ))
 
     def test_an_unknown_id_is_an_error(self):
         result = self.shelf("finish", "42")
 
         self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
         self.assertEqual(result.stderr, "shelf: error: no book with id 42\n")
 
 
