@@ -24,3 +24,6 @@ htmlcov/
 # Personal reading list
 /books.json
 /books.json.tmp
+
+# Local scratch files
+/tmp/
